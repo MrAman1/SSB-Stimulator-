@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSB Prep Studio</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{background:#0F172A;color:#CBD5E1;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+h1,h2,h3,h4{color:#F8FAFC;font-weight:700}
+textarea,input,select{background:#0F172A;border:1px solid #334155;border-radius:.5rem;padding:.5rem .75rem;width:100%;color:#F8FAFC}
+textarea:focus,input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid #F59E0B;outline-offset:2px}
+th,td{border-bottom:1px solid #334155;padding:.5rem .75rem;text-align:left;vertical-align:top}
+.nav-a.on{color:#F59E0B;border-bottom:2px solid #F59E0B}
+details>summary{cursor:pointer}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body>
+<nav class="sticky top-0 z-40 h-16 bg-[#0F172A]/95 backdrop-blur border-b border-slate-700/60">
+ <div class="max-w-6xl mx-auto h-full px-4 flex items-center gap-4">
+  <a href="#home" class="font-bold text-white mr-auto">SSB Prep Studio</a>
+  <div id="links" class="hidden md:flex gap-4 text-sm h-full items-center"></div>
+  <button id="mute" class="px-3 py-1 rounded border border-slate-600 text-sm" onclick="toggleMute()" aria-label="Toggle sound">Sound on</button>
+  <button class="md:hidden px-3 py-1 rounded border border-slate-600" onclick="$('drawer').classList.toggle('hidden')" aria-label="Menu">☰</button>
+ </div>
+ <div id="drawer" class="hidden md:hidden bg-[#1E293B] border-b border-slate-700 px-4 py-3 flex flex-col gap-3"></div>
+</nav>
+<main id="app" class="max-w-6xl mx-auto px-4 py-8"></main>
+<div id="modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" onclick="if(event.target===this)closeM()">
+ <div id="mbody" class="bg-[#1E293B] border border-slate-600 rounded-xl max-w-2xl w-full max-h-[85vh] overflow-auto p-6"></div>
+</div>
+
+<script>
+/* ---------- helpers ---------- */
+const $=id=>document.getElementById(id);
+const C='bg-[#1E293B] border border-slate-700/60 rounded-xl p-5';
+const B='px-4 py-2 rounded-lg bg-amber-500 text-slate-900 font-semibold hover:bg-amber-400';
+const B2='px-4 py-2 rounded-lg border border-slate-600 hover:bg-slate-700';
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const shuf=a=>[...a].sort(()=>Math.random()-.5);
+const MEM={};const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){if(v===undefined)return MEM[k]||'';MEM[k]=v;return ''}};
+const words=t=>(t.trim().match(/\S+/g)||[]).length;
+function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;a.click()}
+
+/* ---------- audio ---------- */
+let AC,muted=false;
+function tone(f,d,t0=0){if(muted)return;AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.type='sine';o.connect(g);g.connect(AC.destination);const t=AC.currentTime+t0;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.start(t);o.stop(t+d+.05)}
+const beep=()=>tone(880,.18), warn=()=>tone(520,.5), chime2=()=>{tone(988,.5);tone(740,.7,.55)};
+function toggleMute(){muted=!muted;$('mute').textContent=muted?'Sound off':'Sound on'}
+
+/* ---------- drift-free sequence timer (Date.now based) ---------- */
+const S={ph:[],i:0,end:0,rem:0,run:false,tick:null,warned:false,done:null};
+function stopSeq(){clearInterval(S.tick);S.run=false;S.ph=[]}
+function seq(ph,done){stopSeq();if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();S.ph=ph;S.i=-1;S.done=done;nextPh()}
+function nextPh(){clearInterval(S.tick);S.i++;if(S.i>=S.ph.length){S.run=false;chime2();paint(0,'Complete');S.done&&S.done();return}
+ const p=S.ph[S.i];S.rem=p.sec*1000;S.end=Date.now()+S.rem;S.run=true;S.warned=false;if(S.i>0)beep();p.show&&p.show(S.i);paint();S.tick=setInterval(tick,200)}
+function tick(){if(!S.run)return;S.rem=S.end-Date.now();const p=S.ph[S.i];
+ if(p.warn&&!S.warned&&p.sec-S.rem/1000>=p.warn){S.warned=true;warn()}
+ if(S.rem<=0)return nextPh();paint()}
+function tog(){if(!S.ph.length||S.i>=S.ph.length)return;if(S.run){S.rem=S.end-Date.now();S.run=false}else{S.end=Date.now()+S.rem;S.run=true}paint()}
+function rst(){route()}
+function paint(r,label){const p=S.ph[S.i];if(!$('tm'))return;const ms=r!==undefined?r:Math.max(0,S.rem),s=Math.ceil(ms/1000);
+ $('tm').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+ $('pl').textContent=label||(p?p.label:'Ready');$('pb').textContent=S.run?'Pause':'Resume';
+ $('bar').style.width=p?(100-ms/(p.sec*10))+'%':'100%'}
+const ctl=()=>`<div class="${C} flex items-center gap-4 flex-wrap"><div><div id="pl" class="text-sm text-slate-400">Ready</div><div id="tm" class="text-5xl font-mono text-amber-400" aria-live="off">--:--</div></div><div class="flex-1 min-w-[120px] h-2 bg-slate-700 rounded"><div id="bar" class="h-2 bg-amber-500 rounded" style="width:0"></div></div><button id="pb" class="${B2}" onclick="tog()">Pause</button><button class="${B2}" onclick="rst()">Reset</button></div>`;
+
+/* ---------- data ---------- */
+const WAT=`Attempt,Risk,Discipline,Delay,Alone,Failure,Command,Sympathy,Responsibility,Adapt,Courage,Duty,Friend,Fear,Win,Leader,Team,Order,Help,Anger,Mother,Danger,Hope,Sacrifice,Honest,Lazy,Pressure,Decision,Trust,Brave,Loss,Rules,Lead,Cheat,Money,Defeat,Faith,Struggle,Sports,Peace,Hurt,Plan,Jealous,Cooperate,Society,Effort,Country,Lonely,Control,Sad,Success,Enemy,Obey,Tired,Patience,Change,Weak,Examination,Challenge,Group`.split(',');
+const SRT=["You miss the train that takes you to your exam.","A flood alert is announced in your village at night.","Your teammate disagrees with the route during a trek.","You find a wallet with cash at the station.","You see a fire in a neighbour's kitchen.","You are leading a group and one member falls sick.","Your friend asks you to help him cheat in an exam.","You are the only one who knows first aid at an accident.","Your bus breaks down in a remote area at night.","You find a classmate being bullied.","Your team loses a match due to your mistake.","A child is drowning in a pond and you are nearby.","You are asked to complete a project in half the time.","Your senior gives an order you think is wrong.","You find a bag left unattended at a railway station.","Your group is lost in a forest with little water.","You have exams tomorrow and a relative is hospitalised.","A power cut strikes during your seminar presentation.","You see a boy stealing from a shop.","Your friend is depressed and avoids everyone.","You are travelling and your luggage is stolen.","A stranger asks you for a lift to a hospital.","Your teammate is not doing his share of the work.","You are chosen captain over a more senior player.","A landslide blocks the road on your way to an interview.","You see an old woman struggling to cross a busy road.","Your younger brother runs away from home after a scolding.","You are given funds to organise an event and fall short.","A fellow trekker slips and sprains an ankle.","You notice an error in your boss's report just before submission."];
+const LEC={geo:["India's Neighbourhood First Policy","Indo-Pacific and the Quad","Russia-Ukraine War and India","India-China Border Relations","BRICS Expansion","West Asia Conflict and Energy","Role of the UN Security Council","Arctic Geopolitics","Indian Ocean Security","India-US Strategic Partnership"],nat:["Women in the Armed Forces","Digital India","Climate Change and Agriculture","Unemployment among Youth","Uniform Civil Code","Swachh Bharat","One Nation One Election","Population and Resources","Quality of Higher Education","Road Safety in India"],def:["Agnipath Scheme","Atmanirbharta in Defence","Drones in Modern Warfare","Theatre Commands","Cyber Warfare","Hypersonic Missiles","Space Militarisation","Indian Navy's Blue-Water Ambitions","Defence Exports","AI in Warfare"],abs:["Is Silence Golden?","The Bridge Between Failure and Success","Discipline Is the Soul of an Army","If I Were Invisible","Time and Tide Wait for None","A Leader Is Born or Made?","Courage vs Fearlessness","Small Drops Make an Ocean","Technology: Boon or Bane","Honesty Is the Best Policy"]};
+const cardTopics=()=>[pick(LEC.geo),pick(LEC.nat),pick(LEC.def),pick(LEC.abs)];
+const P=(x,y,s=1)=>`<circle cx="${x}" cy="${y-38*s}" r="${9*s}"/><rect x="${x-9*s}" y="${y-28*s}" width="${18*s}" height="${44*s}" rx="${6*s}"/>`;
+const tree=`<path d="M310 200V120" stroke="#1e293b" stroke-width="9"/><circle cx="310" cy="105" r="38"/>`;
+const scn=g=>`<svg viewBox="0 0 400 260" class="w-full rounded-lg" role="img" aria-label="Hazy silhouette scene" style="filter:blur(.7px) contrast(1.1)"><rect width="400" height="260" fill="#cbd5e1"/><rect y="200" width="400" height="60" fill="#94a3b8"/><g fill="#1e293b">${g}</g></svg>`;
+const SC=[["Two people under a tree",P(110,205,1.6)+P(240,205,1.4)+tree],["Lone figure on a hill",`<path d="M0 230Q160 70 320 230Z"/>`+P(160,140,1)],["Group around a table",P(90,210,1.3)+P(160,210,1.3)+P(230,210,1.3)+`<rect x="290" y="165" width="70" height="40"/>`],["Figure by the water",`<path d="M110 205h180l-24 26H134z"/>`+P(200,195,.9)],["Figure at a window",`<rect x="130" y="40" width="140" height="160" fill="none" stroke="#1e293b" stroke-width="8"/>`+P(200,200,1.7)],["Two walking away on a road",`<path d="M175 260L200 140L225 260Z" fill="#64748b"/>`+P(198,170,.6)+P(228,176,.6)]].map(a=>({n:a[0],svg:scn(a[1])}));
+const BLANK=`<div class="h-64 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center text-center p-4">Blank slide: imagine your own picture and write the story.</div>`;
+const OLQ={"Factor I: Planning & Organizing":{"Effective Intelligence":"Using intellect practically to solve real problems.","Reasoning Ability":"Drawing logical conclusions from facts.","Organizing Ability":"Arranging people and resources efficiently.","Power of Expression":"Conveying ideas clearly and concisely."},"Factor II: Social Adjustment":{"Social Adaptability":"Fitting in with any group or environment.","Cooperation":"Putting group goals above personal ones.","Sense of Responsibility":"Owning duties and their consequences."},"Factor III: Social Effectiveness":{"Initiative":"Acting first without waiting to be told.","Self-Confidence":"Steady belief in your own abilities.","Speed of Decision":"Choosing quickly and sensibly under pressure.","Ability to Influence Group":"Getting others to follow willingly.","Liveliness":"Staying cheerful and positive in adversity."},"Factor IV: Dynamic":{"Determination":"Persisting until the goal is reached.","Courage":"Acting right despite physical or moral fear.","Stamina":"Sustained physical and mental endurance."}};
+const DAYS=[["Day 1: Screening","Reporting, then OIR (verbal and non-verbal) and PPDT. Chest numbers are assigned and only screened-in candidates continue."],["Day 2: Psych","TAT, WAT, SRT and SDT. The psychologist reads your thoughts (Manasa) across all four tests."],["Day 3–4: GTO","Group Discussion, GPE, Progressive and Half Group Tasks, Lecturette, Individual Obstacles, Command Task, Final Group Task."],["Day 2–4: Interview","Personal interview of 45–60 minutes, based on your PIQ, with the Interviewing Officer."],["Day 5: Conference","All assessors meet each candidate; the board gives its final recommendation."]];
+const MYTHS=[["Speak first in GD to get selected","Quality and relevance count; assessors reward listening and group-building."],["Write heroic disaster rescue stories in TAT","Natural, positive, achievable stories show real personality."],["Memorise perfect SRT answers","Spontaneous, practical actions reveal true reactions."],["Fake a confident personality","Three assessors cross-check; inconsistencies show."],["Lecturette needs fancy statistics","Clear structure and honest opinion matter more."],["One bad test means rejection","Assessment is holistic across all tests and days."]];
+const TIMES=[["OIR","~50 Qs","~30 min","Intelligence, reasoning"],["PPDT","1 picture","30s + 1m + 4m","Perception, imagination"],["TAT","12 (11+blank)","30s + 4m each","Themes, motives, outlook"],["WAT","60 words","15s each","Spontaneous associations"],["SRT","60 situations","30 min","Reaction, resourcefulness"],["SDT","5 paragraphs","15 min","Self-awareness"],["GPE","1 map problem","~10 min plan + discussion","Planning, practical sense"],["Lecturette","1 of 4 topics","3 min prep + 3 min talk","Expression, confidence"],["Command Task","1 task","~3 min each","Leadership, decisiveness"]];
+const BR=[
+["Geopolitics","Indo-Pacific and the Quad","The Quad (India, US, Japan, Australia) aims for a free, open Indo-Pacific amid China's growing reach.",["Counters maritime coercion","Boosts supply-chain and tech cooperation"],["Risk of being seen as a military bloc","Divergent partner priorities"],"India should engage the Quad on its own strategic terms while keeping dialogue open with all."],
+["Geopolitics","India and the Global South","India positions itself as a voice of developing nations in the G20 and beyond.",["Stronger bargaining power","Wider diplomatic reach"],["Competing with China's influence","Limited economic capacity"],"Leadership works best when it delivers tangible development partnerships."],
+["Indian Armed Forces","Theatre Commands","Plans merge Army, Navy and Air Force assets into integrated regional commands.",["Joint planning and faster response","Efficient resource use"],["Turf concerns among services","Complex transition"],"Reform should be phased, with consensus among the services."],
+["Indian Armed Forces","Women in Combat Roles","Women now serve in more branches, including as permanent commission officers.",["Wider talent pool","Equal opportunity"],["Infrastructure and training gaps","Debate over frontline roles"],"Merit-based induction with proper facilities serves both fairness and readiness."],
+["Economy & Tech","AI in Governance","AI tools are being tested for public services, agriculture and security.",["Efficiency and reach","Better data-driven policy"],["Privacy and bias","Job displacement"],"Adopt AI with strong safeguards and human oversight."],
+["Economy & Tech","Atmanirbhar Bharat in Defence","Import restrictions and indigenous programmes aim to build a domestic defence industry.",["Strategic autonomy","Jobs and technology growth"],["Gaps in advanced technology","Delivery delays"],"Self-reliance should combine domestic strength with selective partnerships."],
+["Social Issues","Youth Unemployment","Skill mismatches leave many graduates without suitable jobs.",["Skilling and apprenticeships","Startup and MSME growth"],["Quality of education","Uneven regional opportunity"],"Aligning education with industry and encouraging entrepreneurship is key."],
+["Social Issues","Climate Change and Agriculture","Erratic monsoons and heat waves threaten crop yields and farmer income.",["Climate-resilient crops","Micro-irrigation and insurance"],["High adaptation costs","Awareness gaps among small farmers"],"Farmers need technology, finance and information to adapt."],
+["Geopolitics","India-China Border Situation","Talks continue after the 2020 standoff, with patrolling arrangements and infrastructure build-up on both sides.",["Stable borders support economic growth","Dialogue lowers risk of escalation"],["Deep mistrust on both sides","Asymmetric infrastructure race"],"Pair firm defence of territory with steady diplomacy and credible deterrence."],
+["Indian Armed Forces","Agnipath Recruitment Scheme","The scheme recruits soldiers on short four-year terms, with a fraction retained long-term.",["Younger, fitter force","Lower long-term pension burden"],["Training time and morale concerns","Post-service career uncertainty"],"Review the scheme with data on retention, training quality and veteran placement."]];
+
+/* ---------- views ---------- */
+const head=(t,s)=>`<h1 class="text-3xl md:text-4xl mb-2">${t}</h1><p class="mb-6 max-w-2xl">${s||''}</p>`;
+const tabs=(arr,cur,fn)=>`<div class="flex flex-wrap gap-2 mb-5" role="tablist">${arr.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" class="${k===cur?B:B2}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
+const ta=(id,ph,rows=4)=>`<textarea id="${id}" rows="${rows}" placeholder="${ph}" data-save="${id}" data-wc="${id}_c">${ls(id)}</textarea><div id="${id}_c" class="text-xs text-slate-500 text-right">${words(ls(id))} words</div>`;
+
+function home(){return `
+<section class="grid md:grid-cols-2 gap-8 items-center mb-14">
+ <div><span class="inline-block text-xs border border-amber-500/60 text-amber-400 rounded-full px-3 py-1 mb-4">STAGE 1 & STAGE 2 ASSESSMENT SIMULATOR</span>
+ <h1 class="text-4xl md:text-5xl leading-tight mb-4">Train Your Subconscious. Master the 5-Day SSB Without Coached Clichés.</h1>
+ <p class="mb-6">The SSB checks whether your thoughts (Manasa), words (Vacha) and actions (Karmana) tell the same story. Practise under real timings and build honest, consistent answers.</p>
+ <div class="flex gap-3 flex-wrap"><a href="#psych-lab" class="${B}">Launch Psych Lab</a><a href="#process" class="${B2}">Explore 5-Day Process</a></div></div>
+ <div class="${C}"><h3 class="mb-3">Quick-fire demo</h3><div class="flex gap-2 mb-4 flex-wrap"><button class="${B}" onclick="demoWat()">Flash a WAT word (15s)</button><button class="${B2}" onclick="demoLec()">Draw Lecturette card</button></div>
+ <div id="demo" class="min-h-[140px] flex flex-col items-center justify-center gap-2 text-center text-slate-400">Pick a demo to begin.</div></div>
+</section>
+<section class="mb-14"><h2 class="text-2xl mb-4">The 15 Officer-Like Qualities</h2><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+${Object.entries(OLQ).map(([f,q])=>`<div class="${C}"><h3 class="text-base mb-3 text-amber-400">${f}</h3>${Object.entries(q).map(([n,d])=>`<details class="mb-2"><summary class="text-slate-200">${n}</summary><p class="text-sm mt-1 pl-3">${d}</p></details>`).join('')}</div>`).join('')}</div></section>
+<section class="mb-14"><h2 class="text-2xl mb-4">Tool launchpad</h2><div class="grid md:grid-cols-3 gap-4">
+${[["#psych-lab","Psych Lab","PPDT 0:30+1:00+4:00 · TAT 0:30+4:00 · WAT 0:15 · SRT 15:00 · SDT 15:00"],["#gto-arena","GTO Arena","Lecturette 3:00 prep + 3:00 talk · GPE 10:00 · Ground rules"],["#piq-studio","PIQ Studio","Fill your PIQ and get live interview cross-questions"]].map(([h,t,d])=>`<a href="${h}" class="${C} block hover:border-amber-500"><h3 class="mb-2">${t}</h3><p class="text-sm">${d}</p></a>`).join('')}</div></section>
+<section><h2 class="text-2xl mb-4">The 5-day journey</h2><div class="flex flex-wrap gap-2 mb-4">${DAYS.map((d,i)=>`<button class="${i?B2:B}" id="dtab${i}" onclick="showDay(${i})">${d[0]}</button>`).join('')}</div><div id="daybox" class="${C}">${DAYS[0][1]}</div></section>`}
+function showDay(i){DAYS.forEach((_,j)=>$('dtab'+j).className=j===i?B:B2);$('daybox').textContent=DAYS[i][1]}
+let dI;
+function demoWat(){clearInterval(dI);const end=Date.now()+15000;$('demo').innerHTML=`<div class="text-5xl font-bold text-white">${pick(WAT)}</div><div id="dt" class="text-amber-400 font-mono">15s</div>`;beep();
+ dI=setInterval(()=>{const r=Math.ceil((end-Date.now())/1000);if(!$('dt'))return clearInterval(dI);if(r<=0){clearInterval(dI);beep();$('dt').textContent='Time up'}else $('dt').textContent=r+'s'},250)}
+function demoLec(){clearInterval(dI);$('demo').innerHTML=cardTopics().map(t=>`<div class="w-full border border-slate-600 rounded-lg px-3 py-2 text-slate-200">${t}</div>`).join('')}
+
+function process(){return head('The 5-Day SSB Blueprint','The board assesses one person through three lenses and compares them.')+`
+<div class="${C} mb-8"><svg viewBox="0 0 480 280" class="w-full max-w-lg mx-auto" role="img" aria-label="Manasa Vacha Karmana triangle"><polygon points="240,40 60,230 420,230" fill="none" stroke="#F59E0B" stroke-width="2"/>
+<g fill="#1E293B" stroke="#64748b"><circle cx="240" cy="40" r="30"/><circle cx="60" cy="230" r="30"/><circle cx="420" cy="230" r="30"/></g>
+<g fill="#F8FAFC" font-size="13" text-anchor="middle"><text x="240" y="44">Manasa</text><text x="60" y="234">Vacha</text><text x="420" y="234">Karmana</text></g>
+<g fill="#CBD5E1" font-size="12" text-anchor="middle"><text x="240" y="90">Psychologist: thoughts</text><text x="110" y="270">Interviewing Officer: words</text><text x="370" y="270">GTO: actions</text><text x="240" y="170" fill="#10B981">Consistent personality</text></g></svg></div>
+<h2 class="text-2xl mb-3">Myths vs reality</h2><div class="overflow-x-auto ${C} mb-8"><table class="w-full text-sm"><tr><th>Myth</th><th>Reality</th></tr>${MYTHS.map(m=>`<tr><td>${m[0]}</td><td>${m[1]}</td></tr>`).join('')}</table></div>
+<h2 class="text-2xl mb-3">Official timing reference</h2><div class="overflow-x-auto ${C}"><table class="w-full text-sm"><tr><th>Test</th><th>Items</th><th>Time</th><th>Assesses</th></tr>${TIMES.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`}
+
+/* ----- Psych Lab ----- */
+let ps={tab:'ppdt'};
+const setPs=t=>{ps.tab=t;route()};
+const stage=h=>{$('stage').innerHTML=h};
+const rubric=l=>`<div class="mt-4 text-sm"><h4 class="mb-2">Self-check</h4>${l.map(x=>`<label class="flex gap-2 items-start mb-1"><input type="checkbox" class="!w-auto mt-1">${x}</label>`).join('')}</div>`;
+function psych(){const m={
+ppdt:()=>`<div class="mb-3 flex gap-3 items-center flex-wrap"><select id="sc" class="!w-auto">${SC.slice(0,4).map((s,i)=>`<option value="${i}">${s.n}</option>`).join('')}</select><button class="${B}" onclick="runPPDT()">Start PPDT</button></div>`,
+tat:()=>`<div class="mb-3 flex gap-3 items-center flex-wrap"><select id="tm_mode" class="!w-auto"><option value="3">Quick 3-Slide Drill</option><option value="7">Full Sequence (6 + blank)</option></select><button class="${B}" onclick="runTAT()">Start TAT</button></div>`,
+wat:()=>`<div class="mb-3 flex gap-3 items-center flex-wrap"><select id="wn" class="!w-auto"><option value="15">Practice 15 Words</option><option value="60">Full 60 Words</option></select><button class="${B}" onclick="runWAT()">Start WAT</button></div>`,
+srt:()=>`<div class="mb-3 flex gap-3 items-center flex-wrap"><select id="sm" class="!w-auto"><option value="15">30 SRTs · 15:00</option><option value="30">30 SRTs · 30:00 (relaxed)</option></select><button class="${B}" onclick="runSRT()">Start SRT</button></div>`,
+sdt:()=>`<div class="mb-3"><button class="${B}" onclick="runSDT()">Start SDT (15:00)</button></div>`};
+return head('Psych Lab','Timed practice for Day 2 tests. Press Space to pause or resume.')+tabs([['ppdt','PPDT'],['tat','TAT'],['wat','WAT'],['srt','SRT'],['sdt','SDT']],ps.tab,'setPs')+m[ps.tab]()+ctl()+`<div id="stage" class="${C} mt-4 min-h-[200px] text-slate-400">Press start to begin.</div>`}
+function runPPDT(){const s=SC[+$('sc').value];seq([
+ {sec:30,label:'Observe the picture',show:()=>stage(s.svg)},
+ {sec:60,label:'Character box',show:()=>stage(`<div class="grid sm:grid-cols-2 gap-3">${['Age','Gender','Mood','Action'].map(f=>`<label>${f}<input></label>`).join('')}</div>`)},
+ {sec:240,label:'Write the story',show:()=>stage(`<textarea id="ppdt" rows="9" placeholder="Past, present, future. Positive, practical outcome." data-wc="ppdt_c"></textarea><div id="ppdt_c" class="text-xs text-right text-slate-500">0 words</div>`)}],
+ ()=>$('stage').insertAdjacentHTML('beforeend',rubric(['Did I describe what led to the situation?','Did I show a realistic action?','Is the outcome positive and practical?','Did I write at least 60 words?'])))}
+function runTAT(){const n=+$('tm_mode').value,sl=n===3?shuf(SC).slice(0,3):[...SC,{n:'Blank',svg:BLANK}],ph=[];
+ sl.forEach((s,i)=>{ph.push({sec:30,label:`Slide ${i+1}/${sl.length}: view`,show:()=>stage(s.svg)});ph.push({sec:240,label:`Slide ${i+1}/${sl.length}: write`,show:()=>stage(`<textarea rows="9" placeholder="Hero, what led up, what is happening, outcome." data-wc="tw${i}"></textarea><div id="tw${i}" class="text-xs text-right text-slate-500">0 words</div>`)})});
+ seq(ph,()=>stage('<p class="text-emerald-400">TAT complete. Review your stories for a consistent, positive hero.</p>'))}
+function runWAT(){const n=+$('wn').value,w=shuf(WAT).slice(0,n);
+ seq(w.map((x,i)=>({sec:15,label:`Word ${i+1} / ${n}`,show:()=>stage(`<div class="flex items-center justify-center h-52 text-6xl font-bold text-white">${x}</div>`)})),()=>stage('<p class="text-emerald-400">WAT complete. Write sentences from memory and check for negativity or repetition.</p>'))}
+function runSRT(){const m=+$('sm').value;seq([{sec:m*60,label:'SRT in progress',show:()=>stage(`<ol class="list-decimal pl-5 space-y-3 text-slate-200">${SRT.map((q,i)=>`<li>${q}<input class="mt-1" placeholder="Your action..." data-save="srt${i}" value="${ls('srt'+i)}"></li>`).join('')}</ol>`)}],
+ ()=>$('stage').insertAdjacentHTML('beforeend',rubric(['Action Taken: did I act immediately?','Resourcefulness: did I use available people and means?','Outcome: is the result stated, with no heroics?'])))}
+const SDTF=['Parents\' opinion','Teachers\' / employers\' opinion','Friends\' opinion','My own opinion','Qualities I want to improve'];
+function runSDT(){seq([{sec:900,label:'SDT in progress',show:()=>stage(SDTF.map((f,i)=>`<h4 class="mt-3 mb-1">${f}</h4>${ta('sdt'+i,'Write honestly...',3)}`).join('')+`<button class="${B2} mt-4" onclick="dl('SDT.txt',SDTF.map((f,i)=>f+'\\n'+ls('sdt'+i)).join('\\n\\n'))">Export as .txt</button>`)}])}
+
+/* ----- GTO Arena ----- */
+let gt={tab:'lec',card:null};
+const setGt=t=>{gt.tab=t;route()};
+function gto(){const t={lec:lecUI,rules:rulesUI,gpe:gpeUI};return head('GTO Arena','Indoor and outdoor preparation.')+tabs([['lec','Lecturette'],['rules','Ground rules'],['gpe','GPE']],gt.tab,'setGt')+t[gt.tab]()}
+function lecUI(){gt.card=gt.card||cardTopics();return `<button class="${B2} mb-4" onclick="gt.card=cardTopics();route()">Draw new card</button>
+<div class="grid sm:grid-cols-2 gap-3 mb-4">${gt.card.map((x,i)=>`<button class="${C} text-left hover:border-amber-500" onclick="runLec(${i})"><span class="text-xs text-slate-400">${['Geopolitical','National / Social','Defence / Tech','Abstract'][i]}</span><br><span class="text-white">${x}</span></button>`).join('')}</div>${ctl()}
+<div id="lecbox" class="${C} mt-4 text-slate-400">Choose a topic to lock it in. You get 3:00 to prepare and 3:00 to speak.</div>`}
+function runLec(i){$('lecbox').innerHTML=`<h3 class="mb-3">${gt.card[i]}</h3><div class="grid md:grid-cols-3 gap-3"><div><label>Hook / intro${ta('lc0','Opening line',4)}</label></div><div><label>3 core points${ta('lc1','Point 1, 2, 3',4)}</label></div><div><label>Way forward${ta('lc2','Conclusion',4)}</label></div></div>`;
+ seq([{sec:180,label:'Preparation'},{sec:180,label:'Speaking (alert at 2:30)',warn:150}],()=>{$('lecbox').insertAdjacentHTML('beforeend','<p class="mt-3 text-emerald-400">Time up. Well done.</p>')})}
+function rulesUI(){const bx=(t,b)=>`<div class="${C}"><h3 class="mb-2 text-base">${t}</h3>${b}</div>`;
+ return `<div class="grid md:grid-cols-2 gap-4">`+
+ bx('Colour code',`<svg viewBox="0 0 300 90"><rect x="5" y="10" width="85" height="45" fill="#F8FAFC"/><rect x="108" y="10" width="85" height="45" fill="#3B82F6"/><rect x="210" y="10" width="85" height="45" fill="#EF4444"/><g font-size="11" fill="#CBD5E1" text-anchor="middle"><text x="47" y="75">White: all allowed</text><text x="150" y="75">Blue: load only</text><text x="252" y="75">Red: out of bounds</text></g></svg>`)+
+ bx('Distance rule',`<svg viewBox="0 0 300 90"><rect x="20" y="50" width="80" height="10" fill="#64748b"/><rect x="200" y="50" width="80" height="10" fill="#64748b"/><path d="M100 48H200" stroke="#F59E0B" stroke-dasharray="4"/><text x="125" y="40" font-size="12" fill="#F59E0B">4 ft limit</text><text x="40" y="80" font-size="11" fill="#CBD5E1">No jump beyond 4 feet</text></svg>`)+
+ bx('Group rule',`<svg viewBox="0 0 300 90"><circle cx="150" cy="45" r="35" fill="none" stroke="#10B981" stroke-width="2"/><g fill="#CBD5E1"><circle cx="130" cy="45" r="7"/><circle cx="150" cy="30" r="7"/><circle cx="170" cy="45" r="7"/><circle cx="150" cy="60" r="7"/></g><text x="195" y="50" font-size="12" fill="#CBD5E1">Move and work as one</text></svg>`)+
+ bx('Rigidity rule',`<svg viewBox="0 0 300 90"><rect x="30" y="55" width="240" height="8" fill="#a16207"/><rect x="30" y="63" width="8" height="20" fill="#64748b"/><rect x="262" y="63" width="8" height="20" fill="#64748b"/><text x="70" y="45" font-size="12" fill="#CBD5E1">Plank / balli: use rigidly, no bending</text></svg>`)+`</div>
+ <p class="mt-4 text-sm">Details differ by task (PGT, HGT, FGT). Always listen to the GTO's briefing.</p>`}
+function gpeUI(){return `<div class="grid lg:grid-cols-2 gap-4"><div class="${C}"><svg viewBox="0 0 400 280" class="w-full" role="img" aria-label="GPE tactical map"><rect width="400" height="280" fill="#0F172A"/><path d="M20 240H380" stroke="#94a3b8" stroke-width="5"/><path d="M20 200Q200 160 380 200" stroke="#F59E0B" stroke-width="3" stroke-dasharray="8 4" fill="none"/><path d="M60 40V240M300 60V240" stroke="#64748b" stroke-width="3"/><rect x="170" y="50" width="60" height="18" fill="#3B82F6"/><circle cx="60" cy="240" r="10" fill="#10B981"/><circle cx="300" cy="100" r="8" fill="#EF4444"/><circle cx="60" cy="60" r="8" fill="#F8FAFC"/><path d="M320 40l10 20 10-20" fill="#EF4444"/>
+<g font-size="11" fill="#CBD5E1"><text x="25" y="262">Start camp</text><text x="150" y="82">Dam leak</text><text x="310" y="105">Injured villager</text><text x="70" y="62">Smugglers</text><text x="300" y="36">Forest fire</text><text x="130" y="232">Road 6 km</text><text x="200" y="168" fill="#F59E0B">Railway track (crossing at midpoint)</text><text x="62" y="150">3 km</text><text x="305" y="170">4 km</text></g></svg></div>
+<div class="${C} text-sm space-y-2"><h3>Brief</h3><p>Your group is at the camp. An injured villager lies 4 km east, the dam is leaking 5 km north, smugglers were seen near a village, and a forest fire is spreading in the north-east. Vehicles: cycle (12 km/h), jeep (40 km/h, one only), on foot (4 km/h). Night falls in 2 hours.</p><p>Prioritise by urgency and plan with resources. Include a fallback.</p></div></div>${ctl()}
+<div class="${C} mt-4"><button class="${B} mb-3" onclick="runGPE()">Start 10:00 planning</button><div class="grid md:grid-cols-2 gap-3"><div>Priority order${ta('gp0','Which problem first, and why?',3)}</div><div>Resources and routes${ta('gp1','Who uses which vehicle?',3)}</div><div>Timeline${ta('gp2','Estimated times',3)}</div><div>Fallback plan${ta('gp3','If a problem worsens',3)}</div></div></div>`}
+function runGPE(){seq([{sec:600,label:'GPE planning'}])}
+
+/* ----- PIQ Studio ----- */
+const PF=[['edu','Education stream'],['pct','Marks (%)'],['home','Home town / state'],['father','Father\'s occupation'],['mother','Mother\'s occupation'],['hobby','Hobbies & interests'],['sport','Games & sports'],['por','Positions of responsibility'],['ncc','NCC / achievements']];
+const RULES=[[/agri|farm|garden/i,['What is the NPK ratio and what does each nutrient do?','Explain drip irrigation and its benefits.','What is MSP and which crops does it cover?']],
+[/soft|comput|engineer|it\b|tech|coding/i,['Why do you want to leave engineering for the forces?','Explain how the internet works in simple terms.','Which programming language do you prefer and why?']],
+[/cricket|football|hockey|kabaddi|volley|basket|sport/i,['How many players are in your team and what is your position?','What is the latest rule change in your sport?','Describe a match you lost and what you learned.']],
+[/ncc/i,['What is the NCC motto and structure?','What is the difference between A, B and C certificates?']],
+[/music|guitar|sing|drum/i,['How do you balance music and studies?','Who inspires you in this field?']],
+[/read|book|novel/i,['What was the last book you read and what did you learn?','Who is your favourite author and why?']],
+[/trek|hik|travel|cycl/i,['Describe your toughest trek or journey.','What would you do if lost on a trek?']]];
+function piq(){return head('PIQ Studio','Fill your form and see the questions an interviewing officer may ask.')+`<div class="grid md:grid-cols-2 gap-6"><div id="piqL" class="${C} space-y-3">${PF.map(([k,l])=>`<label class="block text-sm">${l}<input id="piq_${k}" data-save="piq_${k}" value="${ls('piq_'+k)}"></label>`).join('')}
+<div class="flex gap-3 flex-wrap"><button class="${B2}" onclick="PF.forEach(([k])=>{ls('piq_'+k,'')});route()">Clear draft</button><button class="${B}" onclick="dl('PIQ_Summary.txt',PF.map(([k,l])=>l+': '+$('piq_'+k).value).join('\\n'))">Download PIQ summary (.txt)</button></div></div>
+<div class="${C}"><h3 class="mb-3">Likely IO questions</h3><ol id="iq" class="list-decimal pl-5 space-y-2 text-slate-200"></ol></div></div>`}
+function genIQ(){const v=k=>($('piq_'+k)||{}).value||'',all=PF.map(([k])=>v(k)).join(' '),q=[];
+ RULES.forEach(([r,l])=>{if(r.test(all))q.push(...l)});
+ const p=parseFloat(v('pct'));if(p&&p<60)q.push('Your marks are modest. What went wrong and what did you do about it?');if(p>=85)q.push('You scored well. What is your study method, and what else did you do beyond academics?');
+ if(v('home'))q.push(`Tell me about ${v('home')}: its history, famous places and main problems.`);
+ if(v('father'))q.push(`What does your father do as ${v('father')}? How has it shaped you?`);
+ if(v('por'))q.push('Describe a time you led others. What went wrong and how did you fix it?');
+ if(!q.length)q.push('Tell me about yourself.','Why do you want to join the Armed Forces?','What are your strengths and weaknesses?');
+ $('iq').innerHTML=[...new Set(q)].map(x=>`<li>${x}</li>`).join('')}
+
+/* ----- Briefings ----- */
+let bf='All';
+const setBf=c=>{bf=c;route()};
+function brief(){const cats=['All','Geopolitics','Indian Armed Forces','Economy & Tech','Social Issues'];
+ return head('Current Affairs & Defence Intel','Open a card for a GD or Lecturette-ready summary.')+`<div class="flex flex-wrap gap-2 mb-5">${cats.map(c=>`<button class="${c===bf?B:B2}" onclick="setBf('${c}')">${c}</button>`).join('')}</div>
+ <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${BR.map((b,i)=>bf==='All'||b[0]===bf?`<button class="${C} text-left hover:border-amber-500" onclick="openB(${i})"><span class="text-xs text-amber-400">${b[0]}</span><h3 class="text-lg mt-1 mb-2">${b[1]}</h3><p class="text-sm">${b[2]}</p></button>`:'').join('')}</div>`}
+function openB(i){const b=BR[i],ul=a=>`<ul class="list-disc pl-5">${a.map(x=>`<li>${x}</li>`).join('')}</ul>`;
+ $('mbody').innerHTML=`<div class="flex justify-between mb-2"><h2 class="text-xl">${b[1]}</h2><button class="${B2}" onclick="closeM()" aria-label="Close">Close (Esc)</button></div><h4 class="mt-3">1. Context</h4><p>${b[2]}</p><h4 class="mt-3">2. Key arguments for</h4>${ul(b[3])}<h4 class="mt-3">3. Challenges and concerns</h4>${ul(b[4])}<h4 class="mt-3">4. Balanced conclusion</h4><p>${b[5]}</p>`;
+ $('modal').classList.remove('hidden');$('mbody').parentElement.querySelector('button').focus()}
+function closeM(){$('modal').classList.add('hidden')}
+
+/* ---------- router ---------- */
+const R={'#home':[home],'#process':[process],'#psych-lab':[psych],'#gto-arena':[()=>window.gto()],'#piq-studio':[()=>window.piq(),()=>window.genIQ()],'#briefings':[brief]};
+const NAV=[['#home','Home'],['#process','Process'],['#psych-lab','Psych Lab'],['#gto-arena','GTO Arena'],['#piq-studio','PIQ Studio'],['#briefings','Briefings']];
+function route(){stopSeq();clearInterval(dI);const h=R[location.hash]?location.hash:'#home',r=R[h];
+ $('app').innerHTML=r[0]();r[1]&&r[1]();
+ const l=NAV.map(([k,t])=>`<a href="${k}" class="nav-a h-full flex items-center ${k===h?'on':''}" ${k===h?'aria-current="page"':''}>${t}</a>`).join('');
+ $('links').innerHTML=l;$('drawer').innerHTML=NAV.map(([k,t])=>`<a href="${k}" class="${k===h?'text-amber-400':''}" onclick="$('drawer').classList.add('hidden')">${t}</a>`).join('');
+ window.scrollTo(0,0)}
+addEventListener('hashchange',route);addEventListener('load',route);
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.save)ls(t.dataset.save,t.value);if(t.dataset.wc&&$(t.dataset.wc))$(t.dataset.wc).textContent=words(t.value)+' words';if(t.closest('#piqL'))genIQ()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM();
+ if(e.code==='Space'&&!/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();tog()}});
+</script>
+<script>
+/* ===== v2: enhanced PIQ, IO Room, group tasks, GPE scenarios, toolkit ===== */
+const OLQN=Object.values(OLQ).flatMap(f=>Object.keys(f));
+const cl=x=>Math.max(1,Math.min(5,x));
+
+/* ---------- Enhanced PIQ ---------- */
+const pfField=([k,l,o])=>o?`<label class="block text-sm">${l}<select id="piq_${k}" data-save="piq_${k}"><option value="">Select</option>${o.map(x=>`<option ${ls('piq_'+k)===x?'selected':''}>${x}</option>`).join('')}</select></label>`:`<label class="block text-sm">${l}<input id="piq_${k}" data-save="piq_${k}" value="${ls('piq_'+k).replace(/"/g,'&quot;')}"></label>`;
+function piq(){return head('PIQ Studio','Fill your form honestly. Questions update live, then practise them in the IO Room.')+`<div class="grid md:grid-cols-2 gap-6"><div id="piqL" class="${C} space-y-3 md:max-h-[75vh] overflow-auto">${PF.map(pfField).join('')}<div class="flex gap-3 flex-wrap"><button class="${B2}" onclick="PF.forEach(([k])=>ls('piq_'+k,''));route()">Clear draft</button><button class="${B}" onclick="dl('PIQ_Summary.txt',PF.map(([k,l])=>l+': '+ls('piq_'+k)).join('\\n'))">Download PIQ summary (.txt)</button></div></div>
+<div class="${C}"><div class="flex justify-between text-sm mb-1"><span>PIQ completeness</span><span id="pcp">0%</span></div><div class="h-2 bg-slate-700 rounded mb-4"><div id="pcb" class="h-2 bg-emerald-500 rounded" style="width:0"></div></div><h3 class="mb-3">Likely IO questions</h3><ol id="iq" class="list-decimal pl-5 space-y-2 text-slate-200"></ol><a href="#io-room" class="${B} inline-block mt-4">Practise in IO Room</a></div></div>`}
+function piqQs(){const v=k=>ls('piq_'+k),all=PF.map(([k])=>v(k)).join(' '),q=[];
+ RULES.forEach(([r,l])=>{if(r.test(all))q.push(...l)});
+ const p=parseFloat(v('pct'));if(p&&p<60)q.push('Your marks are modest. What went wrong and what did you do about it?');if(p>=85)q.push('You scored well. What else did you do beyond academics?');
+ if(v('home'))q.push(`Tell me about ${v('home')}: history, famous places, main problems.`);
+ if(v('father'))q.push(`How has your father's work as ${v('father')} shaped you?`);
+ if(v('por'))q.push('Describe a time you led others. What went wrong and how did you fix it?');
+ if(v('attempt')&&v('attempt')!=='1st')q.push('Why do you think you were not recommended earlier, and what have you changed?');
+ if(v('weak'))q.push(`You say "${v('weak')}" is a weakness. What are you doing about it?`);
+ if(v('str'))q.push(`Give one real example that proves your strength: ${v('str')}.`);
+ if(v('why'))q.push('Why not a civil career? What will you do if you are not selected?');
+ if(v('model'))q.push(`What qualities of ${v('model')} do you want to adopt?`);
+ if(v('sib'))q.push('Tell me about your siblings. Who are you closest to and why?');
+ if(v('subj'))q.push('Which subject did you find hardest, and how did you cope?');
+ if(v('entry'))q.push(`What do you know about the ${v('entry')} entry and training academy?`);
+ if(v('news'))q.push(`What is your view on ${v('news')}?`);
+ return [...new Set(q)]}
+function genIQ(){const q=piqQs();if(!q.length)q.push('Tell me about yourself.','Why do you want to join the Armed Forces?','What are your strengths and weaknesses?');
+ $('iq').innerHTML=q.map(x=>`<li>${x}</li>`).join('');const f=PF.filter(([k])=>ls('piq_'+k)).length,p=Math.round(f*100/PF.length);$('pcp').textContent=p+'%';$('pcb').style.width=p+'%'}
+RULES.push([/ncc|scout|cadet/i,['Which camps or drills did you attend?']],[/chess|puzzle/i,['What does chess teach about planning?']],[/photo|art|paint|draw/i,['How is creativity useful for an officer?']]);
+PF.splice(0,PF.length,['name','Name (optional)'],['age','Age'],['entry','Entry type',['NDA','CDS','AFCAT','TES','Technical Graduate','Other']],['attempt','SSB attempt',['1st','2nd','3rd','4th+']],['edu','Education stream'],['pct','Marks (%)'],['subj','Favourite / weak subjects'],['home','Home town / state'],['father',"Father's occupation"],['mother',"Mother's occupation"],['sib','Siblings (number, what they do)'],['hobby','Hobbies & interests'],['sport','Games & sports'],['por','Positions of responsibility'],['ncc','NCC / achievements'],['why','Why join the Armed Forces?'],['model','Role model'],['str','Strengths'],['weak','Weaknesses'],['news','Current affairs interest']);
+
+/* ---------- IO Room ---------- */
+const IOB=["Tell me about yourself.","Why do you want to join the Armed Forces?","What are your strengths and weaknesses?","Who is your role model and why?","What will you do if you are not selected?","Describe your daily routine.","What was your biggest failure and what did you learn?","How would your friends describe you?","Describe your family and your relationship with them.","Describe your hometown in a few lines.","Why did you choose your stream?","What is your biggest achievement so far?","You lead a team and a member refuses to follow instructions. What do you do?","Your friend is caught cheating. What will you do?","You see a road accident on the way to an exam. What do you do?","What does leadership mean to you?","What qualities should an officer have?","Why not a corporate job?","What is the difference between life in the Army, Navy and Air Force?","Which neighbouring country concerns you most and why?","What is your view on women in combat roles?","How can India reduce youth unemployment?","What is your view on AI in warfare?","Describe a time you worked in a team under pressure."];
+const LX={"Effective Intelligence":/solution|solved|figured|analy[sz]|learn|understood|research/g,"Reasoning Ability":/because|therefore|hence|reason|since |as a result|so that/g,"Organizing Ability":/plan|organi[sz]|schedule|arranged|divided|allocated|coordinat|prepared/g,"Social Adaptability":/adjust|adapt|hostel|new place|different|mix with|comfortable/g,"Cooperation":/\bwe\b|team|together|helped|support|shared|group/g,"Sense of Responsibility":/responsib|duty|took charge|accountab|ensured|committed|my job/g,"Initiative":/started|initiat|volunteer|took the lead|proposed|on my own|organi[sz]ed/g,"Speed of Decision":/immediately|quickly|at once|decided|right away|without delay/g,"Ability to Influence Group":/convinced|motivated|persuaded|led|guided|encouraged|inspired|taught/g,"Liveliness":/enjoy|fun|cheer|laugh|positive|happy|excited|love|passion/g,"Determination":/never gave up|despite|kept|persist|determin|continued|finally|achieved/g,"Courage":/risk|dare|faced|brave|courage|stood up|rescued|challenge/g,"Stamina":/trek|run|marathon|exercise|fit|endur|stamina|ncc|sports|gym|early/g};
+const TIP={"Effective Intelligence":"Show how you solved a real problem step by step.","Reasoning Ability":"Back opinions with 'because' and a concrete reason.","Organizing Ability":"Describe how you planned and divided work.","Power of Expression":"Aim for 40 to 100 words per answer with 2 to 4 clear sentences.","Social Adaptability":"Mention how you adjusted to new places or people.","Cooperation":"Use 'we' and credit teammates with real examples.","Sense of Responsibility":"Describe duties you owned and the outcome.","Initiative":"Give examples where you started something without being asked.","Self-Confidence":"Avoid 'maybe' and 'I think'; state views firmly and politely.","Speed of Decision":"Show a quick decision under pressure and its result.","Ability to Influence Group":"Describe a time you convinced or motivated others.","Liveliness":"Show humour and positivity, even about setbacks.","Determination":"Share a goal you pursued despite obstacles.","Courage":"Mention a moral or physical risk you took.","Stamina":"Mention sports, fitness routine and tough experiences."};
+let io={st:'start',n:3,qs:[],ans:[],i:0};
+function analyze(ans){const t=ans.join(' ').toLowerCase(),wc=ans.map(words),avg=wc.reduce((a,b)=>a+b,0)/Math.max(1,ans.length),sc={},cnt=r=>(t.match(r)||[]).length,lv=m=>m===0?2:m===1?3:m<4?4:5;
+ OLQN.forEach(k=>{if(LX[k])sc[k]=lv(cnt(LX[k]))});
+ const h=cnt(/maybe|i think|probably|might|not sure|i guess|try to|kind of|sort of/g);
+ sc['Self-Confidence']=cl(3+(cnt(/confident|certain|sure|believe|able to/g)?1:0)-Math.floor(h/2));
+ sc['Power of Expression']=avg<12?1:avg<25?2:avg<45?3:avg<=110?4:3;if(avg>=40&&avg<=110&&(t.match(/[.!?]/g)||[]).length>=ans.length*2)sc['Power of Expression']=5;
+ if(avg<12)OLQN.forEach(k=>sc[k]=cl(sc[k]-1));
+ return{sc,wc,h,avg}}
+function ioRoom(){
+ if(io.st==='start')return head('IO Room','A mock interview. The officer asks random questions, then rates your 15 OLQs from your answers.')+`<div class="${C} max-w-xl space-y-3"><label>Number of questions<select id="ion"><option value="3">3 (quick)</option><option value="5">5</option><option value="8">8 (full)</option></select></label><p class="text-sm">Questions blend your PIQ with general ones. Answer as you would face to face: specific, honest, 40 to 100 words.</p><button class="${B}" onclick="ioStart()">Start interview</button></div>`;
+ if(io.st==='q')return head('IO Room',`Question ${io.i+1} of ${io.qs.length}`)+`<div class="${C} max-w-2xl"><div class="text-xs text-amber-400 mb-1">Interviewing Officer</div><h2 class="text-xl mb-4">${io.qs[io.i]}</h2><textarea id="ioa" rows="6" data-wc="ioa_c" placeholder="Your answer..."></textarea><div id="ioa_c" class="text-xs text-right text-slate-500 mb-3">0 words</div><div class="flex gap-3"><button class="${B}" onclick="ioSubmit()">Submit answer</button><button class="${B2}" onclick="ioSkip()">Skip question</button></div></div>`;
+ const a=analyze(io.ans),vals=OLQN.map(k=>a.sc[k]),avg=(vals.reduce((x,y)=>x+y,0)/vals.length).toFixed(1),srt=[...OLQN].sort((x,y)=>a.sc[y]-a.sc[x]);
+ return head('IO Analysis',`Overall OLQ rating: ${avg} / 5`)+`<div class="grid md:grid-cols-2 gap-4">${Object.entries(OLQ).map(([f,q])=>`<div class="${C}"><h3 class="text-base text-amber-400 mb-2">${f}</h3>${Object.keys(q).map(k=>`<div class="mb-2"><div class="flex justify-between text-sm"><span>${k}</span><span>${a.sc[k]}/5</span></div><div class="h-2 bg-slate-700 rounded"><div class="h-2 rounded ${a.sc[k]>=4?'bg-emerald-500':a.sc[k]>=3?'bg-amber-500':'bg-red-500'}" style="width:${a.sc[k]*20}%"></div></div></div>`).join('')}</div>`).join('')}</div>
+<div class="${C} mt-4"><h3 class="mb-2">Strongest</h3><p class="mb-3">${srt.slice(0,3).join(', ')}</p><h3 class="mb-2">Work on these</h3><ul class="list-disc pl-5 space-y-1 mb-3">${srt.slice(-3).reverse().map(k=>`<li><b>${k}:</b> ${TIP[k]}</li>`).join('')}</ul><p class="text-sm">Average answer length: ${Math.round(a.avg)} words. Hedging phrases used: ${a.h}.</p><p class="text-xs text-slate-500 mt-2">This is an automated keyword and length analysis for practice, not a real psychologist's assessment. Treat low scores as prompts to add concrete examples.</p><div class="flex gap-3 mt-4"><button class="${B}" onclick="io.st='start';route()">New interview</button><a class="${B2}" href="#toolkit">Open Toolkit</a></div></div>`}
+function ioStart(){io.n=+$('ion').value;const mine=shuf(piqQs()).slice(0,Math.max(1,Math.floor(io.n/2))),rest=shuf(IOB).slice(0,io.n);io.qs=shuf([...mine,...rest.filter(x=>!mine.includes(x))]).slice(0,io.n);io.ans=[];io.i=0;io.st='q';route()}
+function ioNext(){io.i++;if(io.i>=io.qs.length){if(io.ans.length){const a=analyze(io.ans),h=JSON.parse(ls('ioHist')||'[]');h.push({d:new Date().toLocaleDateString(),s:a.sc,avg:OLQN.reduce((x,k)=>x+a.sc[k],0)/OLQN.length});ls('ioHist',JSON.stringify(h.slice(-10)))}io.st='res'}route()}
+function ioSubmit(){const v=$('ioa').value.trim();if(words(v)<5){alert('Please write at least 5 words, as you would say it aloud.');return}io.ans.push(v);ioNext()}
+function ioSkip(){ioNext()}
+R['#io-room']=[ioRoom];
+
+/* ---------- GTO: group tasks + GPE scenarios ---------- */
+const GT=[["Progressive Group Task (PGT)","Four obstacles of rising difficulty; the whole group crosses with a load and helping material (plank, balli, rope).","Never touch Red; load must not touch the ground; obey distance and group rules.","Brief the group early, assign roles (loader, supporter, lookout), reuse materials, finish together."],["Half Group Task (HGT)","About half the group tackles one obstacle with load, plank, balli and rope in limited time.","Same colour code and rules; use only given material; every member should contribute.","Offer a short plan, listen, suggest alternatives if it fails, support the final plan."],["Final Group Task (FGT)","Last outdoor task with the toughest obstacle, carrying a load against time.","Strict colour, distance and group rules.","Show stamina and spirit; do not give up when tired."],["Individual Obstacles (IO)","Ten obstacles attempted one by one, each with points.","Time-bound; each obstacle once; avoid reckless shortcuts.","Attempt boldly, stay calm and follow technique."],["Command Task","Pick 1 or 2 subordinates, get a brief and complete a small obstacle task.","Brief clearly, supervise and decide quickly.","Be calm and assertive, delegate and finish on time."],["Snake Race","Group carries a long rope or log ('snake') across obstacles together.","Everyone must hold the snake; no one is left behind.","Call out commands and help the weaker members."]];
+function tasksUI(){return `<div class="grid md:grid-cols-2 gap-4 mb-6">${GT.map(t=>`<div class="${C}"><h3 class="text-base mb-2">${t[0]}</h3><p class="text-sm mb-1">${t[1]}</p><p class="text-sm mb-1"><b class="text-amber-400">Rules:</b> ${t[2]}</p><p class="text-sm"><b class="text-emerald-400">Tip:</b> ${t[3]}</p></div>`).join('')}</div>
+<h3 class="mb-2">Planning drill (5:00)</h3><div class="mb-3 flex gap-3 flex-wrap"><select id="tk" class="!w-auto">${GT.slice(0,3).concat(GT.slice(4,5)).map(t=>`<option>${t[0]}</option>`).join('')}</select><button class="${B}" onclick="runTask()">Start planning drill</button></div>${ctl()}
+<div class="${C} mt-4 grid md:grid-cols-2 gap-3"><div>Roles${ta('tw_a','Who does what?',3)}</div><div>Step-by-step plan${ta('tw_b','Sequence of moves',3)}</div><div>Use of plank / balli / rope${ta('tw_c','How material is reused',3)}</div><div>Safety and backup${ta('tw_d','What if it fails?',3)}</div></div>`}
+function runTask(){seq([{sec:300,label:'Task planning'}])}
+const GPES=[{n:'Flood relief',b:'Heavy rain: an injured villager is at Village A, the dam is leaking, the bridge is cracked and supplies sit at the relief store. Resources: one jeep (40 km/h, 6 seats), 3 cycles (12 km/h), 10 members, 3 hours of daylight.',N:[[30,240,'Camp','#10B981'],[60,70,'Village A: injured','#EF4444'],[240,50,'Dam leak','#3B82F6'],[190,170,'Damaged bridge','#F59E0B'],[260,240,'Relief store','#F8FAFC']],E:[[0,1,3],[0,3,4],[3,2,3],[1,2,5],[3,4,2]]},
+{n:'Fire and smugglers',b:'An injured villager lies near the camp, a forest fire spreads, smugglers are reported and the dam leaks. Resources: one jeep, 2 cycles, walkie-talkies, 8 members, night in 2 hours.',N:[[30,240,'Camp','#10B981'],[60,80,'Injured villager','#EF4444'],[220,50,'Forest fire','#F97316'],[250,170,'Smugglers seen','#A855F7'],[170,230,'Dam leak','#3B82F6']],E:[[0,1,4],[1,2,6],[2,3,3],[0,4,5],[4,3,4]]},
+{n:'Train accident',b:'A coach has derailed. Injured passengers are trapped, the hospital is far and the village has tractors. Resources: 1 jeep, 4 cycles, first-aid kit, 12 members.',N:[[30,230,'Camp','#10B981'],[140,70,'Derailed coach','#EF4444'],[270,50,'Hospital','#F8FAFC'],[250,200,'Village (tractors)','#F59E0B'],[100,170,'Level crossing','#3B82F6']],E:[[0,4,3],[4,1,2],[1,2,6],[4,3,7],[3,2,4]]},
+{n:'Hill rescue',b:'Trekkers are stranded on a ridge, a landslide blocks the track and rations are at a point to the south-east. Resources: 2 ropes, 1 stretcher, 10 members, a helicopter that needs a helipad.',N:[[30,240,'Base','#10B981'],[90,100,'Stranded trekkers','#EF4444'],[230,70,'Landslide','#F97316'],[250,190,'Ration point','#F8FAFC'],[150,230,'Helipad','#3B82F6']],E:[[0,1,5],[1,2,4],[0,4,3],[4,3,3],[3,2,6]]},
+{n:'Village outbreak',b:'A fever spreads in Village X, the clinic lacks medicine, the nearest town has stock and the river crossing is risky. Resources: 1 jeep, 2 boats, 9 members, 4 hours.',N:[[30,230,'Camp','#10B981'],[90,70,'Village X: sick','#EF4444'],[240,60,'Clinic','#F8FAFC'],[190,180,'River crossing','#3B82F6'],[250,245,'Town: medicines','#F59E0B']],E:[[0,3,4],[3,1,3],[1,2,5],[3,4,6],[2,4,8]]}];
+const gpeSVG=s=>`<svg viewBox="0 0 400 280" class="w-full" role="img" aria-label="${s.n} map"><rect width="400" height="280" fill="#0F172A"/>`+s.E.map(([a,b,k])=>{const p=s.N[a],q=s.N[b];return `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#64748b" stroke-width="3"/><text x="${(p[0]+q[0])/2+4}" y="${(p[1]+q[1])/2-4}" font-size="11" fill="#F59E0B">${k} km</text>`}).join('')+s.N.map(n=>`<circle cx="${n[0]}" cy="${n[1]}" r="9" fill="${n[3]}"/><text x="${n[0]+12}" y="${n[1]+4}" font-size="11" fill="#CBD5E1">${n[2]}</text>`).join('')+`</svg>`;
+function gpeUI(){const s=GPES[gt.gpe|0];return `<div class="flex flex-wrap gap-2 mb-4">${GPES.map((x,i)=>`<button class="${i===(gt.gpe|0)?B:B2}" onclick="gt.gpe=${i};route()">${x.n}</button>`).join('')}</div><div class="grid lg:grid-cols-2 gap-4"><div class="${C}">${gpeSVG(s)}</div><div class="${C} text-sm space-y-2"><h3>Brief: ${s.n}</h3><p>${s.b}</p><p>Walking speed 4 km/h. Prioritise by urgency, then plan routes, vehicles and a fallback.</p></div></div>${ctl()}
+<div class="${C} mt-4"><button class="${B} mb-3" onclick="runGPE()">Start 10:00 planning</button><div class="grid md:grid-cols-2 gap-3"><div>Priority order${ta('gp0','Which problem first, and why?',3)}</div><div>Resources and routes${ta('gp1','Who uses which vehicle?',3)}</div><div>Timeline${ta('gp2','Estimated times from distances',3)}</div><div>Fallback plan${ta('gp3','If a problem worsens',3)}</div></div></div>`}
+function gto(){const t={lec:lecUI,tasks:tasksUI,rules:rulesUI,gpe:gpeUI};return head('GTO Arena','Indoor and outdoor preparation.')+tabs([['lec','Lecturette'],['tasks','Group tasks'],['rules','Ground rules'],['gpe','GPE']],gt.tab,'setGt')+t[gt.tab]()}
+
+/* ---------- Toolkit ---------- */
+const PLAN=["Read the 15 OLQs and rate yourself","Take 1 OIR practice set","Practise 3 PPDT scenes","Write 4 TAT stories","Do 30 WAT words daily","Do 30 SRTs in 15 minutes","Fill your PIQ completely","Write your SDT honestly","Do 2 IO Room sessions","Practise 3 lecturettes","Hold a 10-minute GD","Plan 2 GPE scenarios","Do a fitness session (run, push-ups)","Review weak OLQs and relax"];
+const GDT=["Should the voting age be lowered to 16?","Is social media a boon or bane for youth?","Should India have a single national language?","Is nuclear energy the answer to India's power needs?","Should defence services be open to women in all roles?","Does AI create or destroy jobs?","Should school education be vocational from class 9?","Is climate action more important than economic growth?"];
+function selfUpd(){const v=k=>+ls('self_'+k)||3,r=OLQN.map(k=>[k,v(k)]).sort((a,b)=>a[1]-b[1]);$('selfRes').textContent='Weakest: '+r.slice(0,3).map(x=>`${x[0]} (${x[1]})`).join(', ')+' | Average '+(r.reduce((s,x)=>s+x[1],0)/r.length).toFixed(1)}
+function planUpd(){const n=PLAN.filter((_,i)=>ls('plan'+i)).length;$('planP').textContent=`${n} / ${PLAN.length} done`}
+function gdNew(){$('gdt').textContent=pick(GDT);seq([{sec:480,label:'GD practice'}])}
+function toolkit(){const h=JSON.parse(ls('ioHist')||'[]'),last=h[h.length-1];
+ return head('Toolkit','Self-assessment, a 14-day plan, GD practice and progress tracking.')+`<div class="grid lg:grid-cols-2 gap-4">
+<div class="${C}"><h3 class="mb-2">OLQ self-rating</h3><p class="text-sm mb-3">Rate yourself 1 to 5, honestly.</p>${OLQN.map(k=>`<label class="flex items-center gap-3 text-sm mb-1"><span class="w-48 shrink-0">${k}</span><input type="range" min="1" max="5" value="${ls('self_'+k)||3}" data-save="self_${k}" oninput="selfUpd()"></label>`).join('')}<p id="selfRes" class="text-amber-400 text-sm mt-3"></p></div>
+<div class="${C}"><h3 class="mb-2">IO Room progress</h3>${h.length?`<p class="text-sm mb-2">Sessions: ${h.length}. Latest average: ${last.avg.toFixed(1)} / 5 (${last.d}).</p><div class="flex items-end gap-1 h-24">${h.map(x=>`<div class="flex-1 bg-amber-500 rounded-t" style="height:${x.avg*20}%" title="${x.avg.toFixed(1)}"></div>`).join('')}</div><button class="${B2} mt-3" onclick="ls('ioHist','');route()">Clear history</button>`:'<p class="text-sm">No sessions yet. <a href="#io-room" class="text-amber-400 underline">Try the IO Room</a>.</p>'}
+<h3 class="mt-5 mb-2">14-day plan <span id="planP" class="text-sm text-slate-400"></span></h3>${PLAN.map((p,i)=>`<label class="flex gap-2 text-sm mb-1"><input type="checkbox" class="!w-auto" ${ls('plan'+i)?'checked':''} onchange="ls('plan${i}',this.checked?'1':'');planUpd()">Day ${i+1}: ${p}</label>`).join('')}</div></div>
+<div class="${C} mt-4"><h3 class="mb-2">GD practice (8:00)</h3><div id="gdt" class="text-xl text-white mb-3">Press the button for a topic.</div><button class="${B} mb-3" onclick="gdNew()">New topic and start</button>${ctl()}<ul class="list-disc pl-5 text-sm mt-3"><li>Listen first and build on others' points.</li><li>Keep points short and relevant; do not shout.</li><li>Sum up or bring the group to a conclusion.</li></ul></div>
+<div class="${C} mt-4"><h3 class="mb-2">Interview and test tips</h3>${[["Do","Be honest, specific and consistent with your PIQ. Smile, sit upright and answer in full sentences."],["Don't","Do not memorise answers, exaggerate or argue with the officer. Do not hedge."],["Psych tests","Keep stories positive and realistic. Show action in SRT and avoid heroics."],["GTO","Contribute early, listen, cooperate and support the group's plan."]].map(t=>`<details class="mb-2"><summary class="text-slate-200">${t[0]}</summary><p class="text-sm pl-3 mt-1">${t[1]}</p></details>`).join('')}</div>`}
+R['#toolkit']=[toolkit,()=>{selfUpd();planUpd()}];
+
+/* ---------- wiring ---------- */
+NAV.splice(4,0,['#io-room','IO Room']);NAV.splice(6,0,['#toolkit','Toolkit']);
+
+</script></body></html>
